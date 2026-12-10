@@ -21,7 +21,8 @@ app.get("/", (req, res) => {
                          text-align: center;
                          padding: 60px;">
                 <h1>Node.js CI/CD Platform</h1>
-                <p>Automated Application Delivery</p>
+                <p>Secure Cloud-Native Application Delivery</p>
+                <p>Release 2.0 - GitOps Automated Deployment</p>
                 <p>GitHub Actions | Docker | Kubernetes | Argo CD</p>
                 <a href="/health">Health Status</a>
             </body>

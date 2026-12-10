@@ -32,7 +32,15 @@ test("Homepage returns HTTP 200", async () => {
 
     const body = await response.text();
 
-    assert.match(body, /Node.js CI\/CD Platform/);
+    assert.match(
+    body,
+    /Secure Cloud-Native Application Delivery/
+    );
+
+    assert.match(
+    body,
+    /Release 2\.0 - GitOps Automated Deployment/
+    );
 });
 
 test("Liveness endpoint returns healthy", async () => {

@@ -1,0 +1,49 @@
+name: Initialize Node.js Dependencies
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/nodejs-application
+    paths:
+      - package.json
+      - src/**
+      - tests/**
+      - .github/workflows/initialize-dependencies.yml
+
+permissions:
+  contents: read
+
+jobs:
+  initialize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Generate dependency lockfile
+        run: npm install --package-lock-only --ignore-scripts
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run automated tests
+        run: npm test
+
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Upload dependency lockfile
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-lockfile
+          path: package-lock.json
+          retention-days: 1
+          if-no-files-found: error

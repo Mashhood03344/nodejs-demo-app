@@ -1,0 +1,36 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+
+metadata:
+  name: nodejs-demo-app
+  namespace: argocd
+
+spec:
+  description: Restricted GitOps project for Node.js application
+
+  sourceRepos:
+    - https://github.com/Mashhood03344/nodejs-demo-app.git
+
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: nodejs-demo-app
+
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+
+  namespaceResourceWhitelist:
+    - group: ""
+      kind: Service
+
+    - group: ""
+      kind: ServiceAccount
+
+    - group: ""
+      kind: ResourceQuota
+
+    - group: apps
+      kind: Deployment
+
+    - group: networking.k8s.io
+      kind: NetworkPolicy

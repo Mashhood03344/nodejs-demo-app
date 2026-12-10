@@ -1,0 +1,92 @@
+name: Kubernetes Manifest Validation
+
+on:
+  pull_request:
+    branches:
+      - main
+
+  push:
+    branches:
+      - main
+    paths:
+      - "deploy/**"
+      - "argocd/**"
+      - ".github/workflows/validate-manifests.yml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: manifest-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate-manifests:
+    name: Kubernetes Manifest Validation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Install kubeconform
+        run: |
+          go install github.com/yannh/kubeconform/cmd/kubeconform@v0.7.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Verify validation tools
+        run: |
+          kubectl version --client
+          kubeconform -v
+
+      - name: Render Kubernetes manifests
+        run: |
+          mkdir -p rendered
+
+          kubectl kustomize deploy/overlays/production \
+            > rendered/production.yaml
+
+          test -s rendered/production.yaml
+
+          cat rendered/production.yaml
+
+      - name: Validate Kubernetes schemas
+        run: |
+          kubeconform \
+            -strict \
+            -summary \
+            -verbose \
+            -kubernetes-version 1.30.14 \
+            rendered/production.yaml
+
+      - name: Verify immutable image reference
+        run: |
+          IMAGE_REF="$(awk '$1 == "image:" {
+            print $2
+          }' rendered/production.yaml)"
+
+          if ! printf '%s\n' "$IMAGE_REF" | grep -Eq \
+            '^mashhood101/nodejs-demo-app@sha256:[a-f0-9]{64}$'; then
+
+            echo "Invalid or mutable image reference"
+            exit 1
+          fi
+
+          echo "Validated image: $IMAGE_REF"
+
+          docker buildx imagetools inspect "$IMAGE_REF"
+
+      - name: Scan Kubernetes misconfigurations
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: config
+          scan-ref: rendered/
+          format: table
+          exit-code: "1"
+          severity: "HIGH,CRITICAL"
+

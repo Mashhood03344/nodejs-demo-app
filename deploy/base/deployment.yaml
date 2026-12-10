@@ -40,7 +40,7 @@ spec:
 
       containers:
         - name: application
-          image: mashhood101/nodejs-demo-app
+          image: mashhood101/nodejs-demo-app:PLACEHOLDER
           imagePullPolicy: IfNotPresent
 
           ports:

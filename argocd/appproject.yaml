@@ -15,9 +15,7 @@ spec:
     - server: https://kubernetes.default.svc
       namespace: nodejs-demo-app
 
-  clusterResourceWhitelist:
-    - group: ""
-      kind: Namespace
+  clusterResourceWhitelist: []
 
   namespaceResourceWhitelist:
     - group: ""

@@ -33,6 +33,55 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+          fetch-depth: 0
+
+      - name: Validate release ordering
+        if: github.event_name == 'pull_request'
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          PREFIX="automation/image-promotion-"
+
+          if [[ "$HEAD_REF" != "$PREFIX"* ]]; then
+            echo "Not an automated promotion PR"
+            exit 0
+          fi
+
+          RELEASE_SHA="${HEAD_REF#"$PREFIX"}"
+
+          if ! [[ "$RELEASE_SHA" =~ ^[a-f0-9]{40}$ ]]; then
+            echo "Invalid release commit SHA"
+            exit 1
+          fi
+
+          git merge-base --is-ancestor "$RELEASE_SHA" "$BASE_SHA"
+
+          LATEST_RELEASE_SHA="$(git log \
+            --first-parent \
+            --full-history \
+            --max-count=1 \
+            --format=%H \
+            "$BASE_SHA" -- \
+            src/ \
+            tests/ \
+            package.json \
+            package-lock.json \
+            Dockerfile \
+            .dockerignore \
+            .github/workflows/main.yml)"
+
+          test -n "$LATEST_RELEASE_SHA"
+
+          echo "Requested release: $RELEASE_SHA"
+          echo "Latest release:    $LATEST_RELEASE_SHA"
+
+          if [ "$RELEASE_SHA" != "$LATEST_RELEASE_SHA" ]; then
+            echo "Stale image promotion detected"
+            exit 1
+          fi
+
+          echo "Release ordering validation passed"
 
       - name: Install kubeconform
         run: |
@@ -62,7 +111,8 @@ jobs:
             -summary \
             -verbose \
             -kubernetes-version 1.30.14 \
-            rendered/production.yaml
+            rendered/production.yaml \
+            deploy/bootstrap/namespace.yaml
 
       - name: Verify immutable image reference
         run: |

@@ -25,6 +25,15 @@ COPY --from=dependencies --chown=root:root \
 COPY --chown=root:root package.json ./
 COPY --chown=root:root src/ ./src/
 
+RUN rm -rf /usr/local/lib/node_modules/npm \
+           /usr/local/lib/node_modules/corepack \
+           /opt/yarn-* \
+    && rm -f /usr/local/bin/npm \
+             /usr/local/bin/npx \
+             /usr/local/bin/corepack \
+             /usr/local/bin/yarn \
+             /usr/local/bin/yarnpkg
+      
 USER 1000:1000
 
 EXPOSE 3000

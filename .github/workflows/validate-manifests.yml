@@ -1,0 +1,142 @@
+name: Kubernetes Manifest Validation
+
+on:
+  pull_request:
+    branches:
+      - main
+
+  push:
+    branches:
+      - main
+    paths:
+      - "deploy/**"
+      - "argocd/**"
+      - ".github/workflows/validate-manifests.yml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: manifest-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate-manifests:
+    name: Kubernetes Manifest Validation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Validate release ordering
+        if: github.event_name == 'pull_request'
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          PREFIX="automation/image-promotion-"
+
+          if [[ "$HEAD_REF" != "$PREFIX"* ]]; then
+            echo "Not an automated promotion PR"
+            exit 0
+          fi
+
+          RELEASE_SHA="${HEAD_REF#"$PREFIX"}"
+
+          if ! [[ "$RELEASE_SHA" =~ ^[a-f0-9]{40}$ ]]; then
+            echo "Invalid release commit SHA"
+            exit 1
+          fi
+
+          git merge-base --is-ancestor "$RELEASE_SHA" "$BASE_SHA"
+
+          LATEST_RELEASE_SHA="$(git log \
+            --first-parent \
+            --full-history \
+            --max-count=1 \
+            --format=%H \
+            "$BASE_SHA" -- \
+            src/ \
+            tests/ \
+            package.json \
+            package-lock.json \
+            Dockerfile \
+            .dockerignore \
+            .github/workflows/main.yml)"
+
+          test -n "$LATEST_RELEASE_SHA"
+
+          echo "Requested release: $RELEASE_SHA"
+          echo "Latest release:    $LATEST_RELEASE_SHA"
+
+          if [ "$RELEASE_SHA" != "$LATEST_RELEASE_SHA" ]; then
+            echo "Stale image promotion detected"
+            exit 1
+          fi
+
+          echo "Release ordering validation passed"
+
+      - name: Install kubeconform
+        run: |
+          go install github.com/yannh/kubeconform/cmd/kubeconform@v0.7.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Verify validation tools
+        run: |
+          kubectl version --client
+          kubeconform -v
+
+      - name: Render Kubernetes manifests
+        run: |
+          mkdir -p rendered
+
+          kubectl kustomize deploy/overlays/production \
+            > rendered/production.yaml
+
+          test -s rendered/production.yaml
+
+          cat rendered/production.yaml
+
+      - name: Validate Kubernetes schemas
+        run: |
+          kubeconform \
+            -strict \
+            -summary \
+            -verbose \
+            -kubernetes-version 1.30.14 \
+            rendered/production.yaml \
+            deploy/bootstrap/namespace.yaml
+
+      - name: Verify immutable image reference
+        run: |
+          IMAGE_REF="$(awk '$1 == "image:" {
+            print $2
+          }' rendered/production.yaml)"
+
+          if ! printf '%s\n' "$IMAGE_REF" | grep -Eq \
+            '^mashhood101/nodejs-demo-app@sha256:[a-f0-9]{64}$'; then
+
+            echo "Invalid or mutable image reference"
+            exit 1
+          fi
+
+          echo "Validated image: $IMAGE_REF"
+
+          docker buildx imagetools inspect "$IMAGE_REF"
+
+      - name: Scan Kubernetes misconfigurations
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: config
+          scan-ref: rendered/
+          format: table
+          exit-code: "1"
+          severity: "HIGH,CRITICAL"
+

@@ -8,6 +8,14 @@ on:
   push:
     branches:
       - main
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "package.json"
+      - "package-lock.json"
+      - "Dockerfile"
+      - ".dockerignore"
+      - ".github/workflows/main.yml"
 
   workflow_dispatch:
 
@@ -53,6 +61,9 @@ jobs:
     needs: validate
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+
+    outputs:
+      image-digest: ${{ steps.publish.outputs.digest }}
 
     steps:
       - name: Checkout repository
@@ -167,6 +178,7 @@ jobs:
                 --password-stdin
 
       - name: Publish validated image
+        id: publish
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
           docker push "$IMAGE_NAME:$GITHUB_SHA"
@@ -174,6 +186,17 @@ jobs:
           IMAGE_DIGEST="$(docker image inspect \
             --format '{{index .RepoDigests 0}}' \
             "$IMAGE_NAME:$GITHUB_SHA")"
+
+          DIGEST="${IMAGE_DIGEST##*@}"
+
+          if ! printf '%s\n' "$DIGEST" | grep -Eq \
+            '^sha256:[a-f0-9]{64}$'; then
+
+            echo "Failed to retrieve a valid image digest"
+            exit 1
+          fi
+
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
 
           echo "Published image: $IMAGE_DIGEST"
 
@@ -188,3 +211,141 @@ jobs:
       - name: Logout from Docker Hub
         if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: docker logout
+
+  promote:
+    name: Create GitOps Promotion PR
+
+    needs: container
+
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+
+    runs-on: ubuntu-24.04
+
+    timeout-minutes: 10
+
+    permissions:
+      contents: write
+      pull-requests: write
+
+    env:
+      IMAGE_DIGEST: ${{ needs.container.outputs.image-digest }}
+      GH_TOKEN: ${{ github.token }}
+
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: main
+
+      - name: Validate release digest
+        run: |
+          printf '%s\n' "$IMAGE_DIGEST" | grep -Eq \
+            '^sha256:[a-f0-9]{64}$'
+
+          docker buildx imagetools inspect \
+            "$IMAGE_NAME@$IMAGE_DIGEST"
+
+      - name: Install Kustomize
+        run: |
+          go install sigs.k8s.io/kustomize/kustomize/v5@v5.7.1
+
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Verify Kustomize installation
+        run: kustomize version
+
+      - name: Update Kustomize image digest
+        run: |
+          MANIFEST="deploy/overlays/production/kustomization.yaml"
+
+          test -f "$MANIFEST"
+
+          (
+            cd deploy/overlays/production
+
+            kustomize edit set image \
+              "$IMAGE_NAME=$IMAGE_NAME@$IMAGE_DIGEST"
+          )
+
+          kustomize build deploy/overlays/production \
+            > "$RUNNER_TEMP/production.yaml"
+
+          test -s "$RUNNER_TEMP/production.yaml"
+
+          grep -F "image: $IMAGE_NAME@$IMAGE_DIGEST" \
+            "$RUNNER_TEMP/production.yaml"
+
+          git diff --check
+
+          git diff -- "$MANIFEST"
+
+      - name: Create image promotion pull request
+        run: |
+          MANIFEST="deploy/overlays/production/kustomization.yaml"
+          BRANCH="automation/image-promotion-${GITHUB_SHA}"
+
+          if git diff --quiet -- "$MANIFEST"; then
+            echo "Image digest is already current"
+            exit 0
+          fi
+
+          git fetch origin main
+
+          if [ "$(git rev-parse origin/main)" != "$GITHUB_SHA" ]; then
+            echo "Main has advanced since this release began"
+            echo "Refusing to promote a potentially stale release"
+            exit 1
+          fi
+
+          git config user.name "github-actions[bot]"
+
+          git config user.email \
+            "41898282+github-actions[bot]@users.noreply.github.com"
+
+          REMOTE_BRANCH="$(git ls-remote --heads origin \
+            "refs/heads/$BRANCH")"
+
+          if [ -n "$REMOTE_BRANCH" ]; then
+
+            git fetch origin "$BRANCH"
+
+            if ! git diff --quiet FETCH_HEAD -- "$MANIFEST"; then
+              echo "Existing promotion branch contains a different manifest"
+              exit 1
+            fi
+
+            echo "Reusing existing promotion branch"
+
+          else
+
+            git checkout -b "$BRANCH"
+
+            git add "$MANIFEST"
+
+            git commit -m "deploy: promote image ${GITHUB_SHA}"
+
+            git push origin "HEAD:refs/heads/$BRANCH"
+
+          fi
+
+          EXISTING_PR="$(gh pr list \
+            --base main \
+            --head "$BRANCH" \
+            --state open \
+            --json number \
+            --jq '.[0].number // empty')"
+
+          if [ -n "$EXISTING_PR" ]; then
+            echo "Promotion PR #$EXISTING_PR already exists"
+            exit 0
+          fi
+
+          gh pr create \
+            --base main \
+            --head "$BRANCH" \
+            --title "deploy: promote validated application image" \
+            --body "Source commit: $GITHUB_SHA
+
+          Validated image digest: $IMAGE_DIGEST
+
+          This pull request updates the production Kustomize image reference following successful application validation and container security scanning."

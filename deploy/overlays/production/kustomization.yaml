@@ -1,0 +1,24 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: nodejs-demo-app
+
+resources:
+  - ../../base
+  - resourcequota.yaml
+  - networkpolicy.yaml
+
+images:
+  - name: mashhood101/nodejs-demo-app
+    digest: sha256:b152e8c9e2328053bf75cf1e967282f468613f39227f4125549af2a6e70169bf
+
+patches:
+  - target:
+      kind: Deployment
+      name: nodejs-demo-app
+
+    patch: |-
+      - op: add
+        path: /spec/template/spec/nodeSelector
+        value:
+          node-role.kubernetes.io/worker: worker1

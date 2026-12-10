@@ -33,7 +33,7 @@ RUN rm -rf /usr/local/lib/node_modules/npm \
              /usr/local/bin/corepack \
              /usr/local/bin/yarn \
              /usr/local/bin/yarnpkg
-             
+      
 USER 1000:1000
 
 EXPOSE 3000

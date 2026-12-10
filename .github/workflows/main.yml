@@ -90,7 +90,7 @@ jobs:
             -p 127.0.0.1:3000:3000 \
             "$IMAGE_NAME:$GITHUB_SHA"
 
-          fready=false
+          ready=false
 
           for attempt in $(seq 1 30); do
             if curl --fail --silent --max-time 2 \

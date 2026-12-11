@@ -9,7 +9,7 @@ resources:
 - networkpolicy.yaml
 
 images:
-- digest: sha256:d0575e95aba84993bfcb07959755094054b3372787c257def389b5d5a2a593ea
+- digest: sha256:afb378493437167e0454fd3f2314c3f4df911ebe2102ec1306cfa1a273dd4a56
   name: mashhood101/nodejs-demo-app
   newName: mashhood101/nodejs-demo-app
 

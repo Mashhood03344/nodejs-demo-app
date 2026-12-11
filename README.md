@@ -16,7 +16,6 @@ A Node.js application delivery pipeline that builds, tests, scans and publishes 
 
 ## Delivery architecture
 
-```markdown
 ![Delivery architecture](screenshots/e2e-27-delivery-architecture.png)
 
 GitHub Actions does not hold Kubernetes deployment credentials. Git is the deployment source of truth. Argo CD pulls desired state and reconciles it; Kubernetes manages the workload lifecycle. The promotion PR requires maintainer approval, including approval of bot-created workflow runs. This is controlled continuous delivery, not unattended deployment.

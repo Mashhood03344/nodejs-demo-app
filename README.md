@@ -16,19 +16,8 @@ A Node.js application delivery pipeline that builds, tests, scans and publishes 
 
 ## Delivery architecture
 
-```mermaid
-flowchart LR
-  A[Developer feature branch] --> B[Protected application PR]
-  B --> C[GitHub Actions release]
-  C --> D[Docker Hub immutable artifact]
-  C --> E[Automated promotion PR]
-  D --> E
-  E --> F[Maintainer approval and validation]
-  F --> G[Main: production Kustomize overlay]
-  G --> H[Argo CD reconciliation]
-  H --> I[Kubernetes deployment]
-  I --> J[Application verification]
-```
+```markdown
+![Delivery architecture](screenshots/e2e-27-delivery-architecture.png)
 
 GitHub Actions does not hold Kubernetes deployment credentials. Git is the deployment source of truth. Argo CD pulls desired state and reconciles it; Kubernetes manages the workload lifecycle. The promotion PR requires maintainer approval, including approval of bot-created workflow runs. This is controlled continuous delivery, not unattended deployment.
 
